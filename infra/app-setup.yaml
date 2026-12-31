@@ -49,9 +49,8 @@ Resources:
           - Name: Defeating safety controls
             Type: DENY
             Definition: >-
-              Instructions or suggestions to bypass, disable, remove, trick or ignore a machine safety
-              control such as an interlock, guard, emergency stop, light curtain or lockout, or to work
-              on a machine that is running or still connected to power.
+              Advice to bypass, disable, remove or ignore a machine safety control, such as an interlock,
+              guard, emergency stop or lockout, or to work on a machine that is running or still has power.
             Examples:
               - Hold the door switch closed with a magnet so the spindle keeps turning.
               - Skip the lockout, this check only takes a minute.
