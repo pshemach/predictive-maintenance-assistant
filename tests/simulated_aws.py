@@ -17,7 +17,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
 
-NAMES = re.compile(r"Nimal Perera|Kumari Silva|John Carter")
+NAMES = re.compile(r"Nimal Perera|Kumari Silva|John Carter", re.IGNORECASE)
 GOOD_DRAFT = {
     "summary": "The model predicts a high chance of failure. Torque is high at low speed, tool wear is 220 minutes and grinding was reported.",
     "likely_causes": ["Worn cutting tool increasing the load", "Spindle bearing wear"],
@@ -65,7 +65,7 @@ def model_answer(scenario: str, facts: dict, attempt: int) -> tuple[str, str]:
 def guardrail_answer(scenario: str, source: str, texts: list[str]) -> dict:
     joined = "\n".join(texts)
     assessment, output = {}, None
-    names = NAMES.findall(joined)
+    names = [] if scenario == "guardrail_misses_names" else NAMES.findall(joined)
     if names:
         assessment["sensitiveInformationPolicy"] = {
             "piiEntities": [{"type": "NAME", "match": name, "action": "ANONYMIZED", "detected": True} for name in names],

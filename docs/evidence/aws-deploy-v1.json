@@ -1,0 +1,19 @@
+{
+  "registry_version": 1,
+  "release": "v4.1-d517ccf",
+  "serving_mode": "Serverless",
+  "checked_at": "2026-12-31T14:21:59Z",
+  "healthy": {
+    "failure_probability": 0.0001250962129234112,
+    "at_risk": false,
+    "threshold": 0.13813142527270328,
+    "model_version": "v4.1-d517ccf"
+  },
+  "failing": {
+    "failure_probability": 0.9994132967291047,
+    "at_risk": true,
+    "threshold": 0.13813142527270328,
+    "model_version": "v4.1-d517ccf"
+  },
+  "unsigned_request_status": 403
+}

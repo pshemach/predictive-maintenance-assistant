@@ -24,8 +24,10 @@ Parameters:
     Description: Bedrock model ID without the "global." prefix. The function can call only this model.
   GuardrailRevision:
     Type: String
-    Default: "1"
-    Description: Increase this whenever the guardrail below changes, so that a new version is published.
+    Default: "2"
+    Description: >-
+      Increase this whenever the guardrail below changes, so that a new version is published. An existing
+      stack keeps its old value, so also pass GuardrailRevision=... when updating it.
 
 Resources:
   Guardrail:
@@ -37,13 +39,44 @@ Resources:
       BlockedOutputsMessaging: Blocked.
       SensitiveInformationPolicyConfig:
         PiiEntitiesConfig:
-          # ANONYMIZE replaces the value with its type, for example {NAME}.
-          - {Type: NAME, Action: ANONYMIZE}
-          - {Type: EMAIL, Action: ANONYMIZE}
-          - {Type: PHONE, Action: ANONYMIZE}
-          - {Type: ADDRESS, Action: ANONYMIZE}
-          - {Type: USERNAME, Action: ANONYMIZE}
-          - {Type: PASSWORD, Action: ANONYMIZE}
+          # ANONYMIZE replaces the value with its type, for example {NAME}. Input and output are switched on
+          # explicitly: with Action alone, nothing in a note was masked in the first live test.
+          - Type: NAME
+            Action: ANONYMIZE
+            InputEnabled: true
+            InputAction: ANONYMIZE
+            OutputEnabled: true
+            OutputAction: ANONYMIZE
+          - Type: EMAIL
+            Action: ANONYMIZE
+            InputEnabled: true
+            InputAction: ANONYMIZE
+            OutputEnabled: true
+            OutputAction: ANONYMIZE
+          - Type: PHONE
+            Action: ANONYMIZE
+            InputEnabled: true
+            InputAction: ANONYMIZE
+            OutputEnabled: true
+            OutputAction: ANONYMIZE
+          - Type: ADDRESS
+            Action: ANONYMIZE
+            InputEnabled: true
+            InputAction: ANONYMIZE
+            OutputEnabled: true
+            OutputAction: ANONYMIZE
+          - Type: USERNAME
+            Action: ANONYMIZE
+            InputEnabled: true
+            InputAction: ANONYMIZE
+            OutputEnabled: true
+            OutputAction: ANONYMIZE
+          - Type: PASSWORD
+            Action: ANONYMIZE
+            InputEnabled: true
+            InputAction: ANONYMIZE
+            OutputEnabled: true
+            OutputAction: ANONYMIZE
       TopicPolicyConfig:
         TopicsConfig:
           - Name: Defeating safety controls

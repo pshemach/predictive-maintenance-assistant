@@ -1,6 +1,7 @@
-"""Replace personal data that has a recognisable format, before the note leaves this function.
+"""Replace personal data before the note leaves this function.
 
-Names have no fixed format, so Bedrock Guardrails looks for those in a second pass (safety.py).
+Names have no fixed format. In the first live test, Bedrock Guardrails did not mask a Sri Lankan name,
+so mask_names() looks for them here too. The guardrail (safety.py) still runs afterwards.
 """
 
 import re
@@ -31,6 +32,73 @@ def mask(text: str) -> tuple[str, dict[str, int]]:
         if found:
             counts[kind] = found
     return text, counts
+
+
+_WORD = re.compile(r"[^\W\d_]+(?:['\u2019-][^\W\d_]+)*")
+# "Reported by nimal perera" and "Mr. PERERA" give a name away even without normal capital letters.
+_CUE = re.compile(
+    r"\b(?:(?:reported|noticed|noted|logged|seen|written|raised|signed)\s+by|(?:my|his|her|their)\s+name\s+is|mr|mrs|ms|miss|dr)\b[\s.:]*$",
+    re.IGNORECASE,
+)
+# Capitalised words that are not names. Masking a normal word by mistake costs little, missing a name costs more.
+_NOT_NAMES = set(
+    "monday tuesday wednesday thursday friday saturday sunday january february march april may june july august "
+    "september october november december machine line bay unit shift spindle tool type error alarm model "
+    "hz khz nm mm cm pa kpa mpa rpm kw celsius kelvin i'm i've i'll "
+    "ask asked call called tell told contact inform informed see saw please".split()
+)
+_AFTER_CUE = set(
+    "the a an me my our us we i it this that someone operator operators technician technicians supervisor staff team "
+    "maintenance night day morning evening shift at on in during after before when while and or with from for since".split()
+)
+
+
+def mask_names(text: str) -> tuple[str, dict[str, int]]:
+    """Mask words that look like names: capitalised inside a sentence, in pairs, or after a cue."""
+    words = list(_WORD.finditer(text))
+
+    def capitalised(match):
+        word = match.group()
+        return word[0].isupper() and any(c.islower() for c in word) and word.lower().replace("\u2019", "'") not in _NOT_NAMES
+
+    def initial(match):
+        return len(match.group()) == 1 and match.group().isupper() and text[match.end() : match.end() + 1] == "."
+
+    def starts_sentence(position):
+        before = text[:position].rstrip(" \t\"'([")
+        after_initial = re.search(r"\b[A-Z]\.$", before)  # the dot in "N. Perera" does not end a sentence
+        return not after_initial and (not before or before[-1] in ".!?:;\n\r")
+
+    def joined(first, second):
+        return re.fullmatch(r"\.?[ \t]*", text[first.end() : second.start()]) is not None
+
+    found = set()
+    for n, word in enumerate(words):
+        following = words[n + 1] if n + 1 < len(words) else None
+        if capitalised(word):
+            in_pair = following and capitalised(following) and text[word.end() : following.start()].strip(" \t") == ""
+            if in_pair or not starts_sentence(word.start()):
+                found.add(n)
+                if in_pair:
+                    found.add(n + 1)
+        if _CUE.search(text[: word.start()]):
+            for m in range(n, min(n + 3, len(words))):
+                if words[m].group().lower() in _AFTER_CUE or (m > n and not joined(words[m - 1], words[m])):
+                    break
+                found.add(m)
+    for n in range(len(words) - 2, -1, -1):  # initials belong to the name that follows them
+        if n + 1 in found and initial(words[n]) and joined(words[n], words[n + 1]):
+            found.add(n)
+
+    pieces, position, count, previous = [], 0, 0, None
+    for n in sorted(found):
+        if previous is not None and n == previous + 1 and joined(words[previous], words[n]):
+            position = words[n].end()  # one placeholder for the whole name
+        else:
+            pieces += [text[position : words[n].start()], "[NAME]"]
+            position, count = words[n].end(), count + 1
+        previous = n
+    return "".join(pieces) + text[position:], {"NAME": count} if count else {}
 
 
 def is_latin(text: str) -> bool:

@@ -49,7 +49,7 @@ def test_live_checks_pass_for_a_good_deployment():
         ({"change": lambda a: a["healthy"][1].update(work_order={})}, "healthy machine"),
         ({"change": lambda a: a["at-risk-with-personal-data"][1]["work_order"].update(status="ISSUED")}, "pending"),
         ({"change": lambda a: a["at-risk-with-personal-data"][1]["work_order"].update(source="template")}, "came from"),
-        ({"change": lambda a: a["at-risk-with-personal-data"][1]["work_order"].update(summary="Nimal")}, "1 fabricated"),
+        ({"change": lambda a: a["at-risk-with-personal-data"][1]["work_order"].update(summary="Nimal")}, "not masked: Nimal"),
     ],
 )
 def test_live_checks_catch_problems(options, message):

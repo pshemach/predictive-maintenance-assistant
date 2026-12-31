@@ -1,0 +1,8 @@
+Pipeline: Succeeded
+  Prepare: Succeeded
+  Train: Succeeded
+  Evaluate: Succeeded
+  ReleaseGate: Succeeded
+  Register: Succeeded
+Registered model version 1. It is waiting for approval.
+Release gate: passed

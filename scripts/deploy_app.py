@@ -84,7 +84,7 @@ def verify(send, release: str, expected_source: str) -> dict:
     )
     text = json.dumps(at_risk)
     leaked = [value for value in ("Nimal", "Perera", "EMP-1042", "852341234V", "077 123 4567", "example.com") if value in text]
-    require(not leaked, f"{len(leaked)} fabricated personal values were not masked")
+    require(not leaked, f"these fabricated values were not masked: {', '.join(leaked)}")
     return {"unsigned_request_status": status, "healthy": healthy, "at_risk": at_risk}
 
 

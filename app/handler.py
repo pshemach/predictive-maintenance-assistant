@@ -19,7 +19,7 @@ import fm_client
 import safety
 import validation
 from errors import DraftFailed, InvalidRequest, PredictionUnavailable
-from masking import is_latin, mask
+from masking import is_latin, mask, mask_names
 
 MAX_BODY = 8_192
 ATTEMPTS = 2  # foundation model calls per request, whatever the reason for the second one
@@ -64,6 +64,8 @@ def protect_note(note: str) -> tuple[str, dict[str, int]]:
     if not is_latin(note):
         raise DraftFailed("NOTE_LANGUAGE")
     note, counts = mask(note)
+    note, names = mask_names(note)
+    counts.update(names)
     if note.strip():
         note, more = clients()["guardrail"].mask_note(note)
         counts = {**counts, **{kind: counts.get(kind, 0) + count for kind, count in more.items()}}

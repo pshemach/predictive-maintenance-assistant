@@ -93,6 +93,18 @@ def test_personal_data_is_masked_before_the_model_and_never_logged(send):
     assert "Grinding" not in send.log
 
 
+def test_name_is_masked_even_if_the_guardrail_misses_it(send):
+    """This happened in the first live test."""
+    _, result = send("guardrail_misses_names")
+    assert result["work_order"]["source"] == "foundation_model"
+    assert "Nimal" not in json.dumps([send.model_requests, result]) and "Perera" not in json.dumps([send.model_requests, result])
+
+
+def test_guardrail_still_masks_a_name_the_code_misses(send):
+    _, result = send(technician_note="kumari silva says the spindle is loud.")
+    assert result["work_order"]["privacy"]["note_sent_to_model"] == "{NAME} says the spindle is loud."
+
+
 def test_model_request_has_the_fixed_schema_and_keeps_the_note_as_data(send):
     send()
     (request,) = send.model_requests
@@ -214,6 +226,37 @@ def test_bad_bodies_and_unexpected_errors_are_handled(send, monkeypatch, capsys)
 def test_masking_formats(text, kind):
     masked, counts = masking.mask(text)
     assert counts == {kind: 1} and f"[{kind}] now" in masked
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Noise again. Reported by Tharindu Jayawardena, please check.", "Noise again. Reported by [NAME], please check."),
+        ("Kavindi Rathnayake heard grinding.", "[NAME] heard grinding."),
+        ("Noise heard by K. M. Wijesinghe today.", "Noise heard by [NAME] today."),
+        ("reported by sivakumar rajendran at 06:30", "reported by [NAME] at 06:30"),
+        ("Logged by Mr. FERNANDO.", "Logged by [NAME]."),
+        ("Ask Dilshan or Priya. They saw smoke.", "Ask [NAME] or [NAME]. They saw smoke."),
+        ("Told O\u2019Brien and Anne-Marie about it.", "Told [NAME] and [NAME] about it."),
+        ("Reported by Nimal Perera, [EMPLOYEE_ID], NIC [NATIONAL_ID].", "Reported by [NAME], [EMPLOYEE_ID], NIC [NATIONAL_ID]."),
+    ],
+)
+def test_masking_names(text, expected):
+    masked, counts = masking.mask_names(text)
+    assert masked == expected and counts == {"NAME": expected.count("[NAME]")}
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "Grinding noise from the spindle since 06:30 and the finish is rough. Torque is 65 Nm at 50 Hz.",
+        "Noticed by the night shift on Monday. Coolant is low.\nVibration at CNC-07, Line 3.",
+        "Reported by operator during warm-up. I'm not sure if the belt slips.",
+        "",
+    ],
+)
+def test_name_masking_keeps_normal_notes(note):
+    assert masking.mask_names(note) == (note, {})
 
 
 def test_masking_keeps_machine_details():

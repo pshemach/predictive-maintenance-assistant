@@ -56,3 +56,10 @@ def test_a_definition_that_is_too_long_is_found(request_shape):
     settings = guardrail()
     settings["TopicPolicyConfig"]["TopicsConfig"][0]["Definition"] = "x" * 201
     assert problems(settings, request_shape) == [".TopicPolicyConfig.TopicsConfig[0].Definition has 201 characters, limit 200"]
+
+
+def test_personal_data_is_masked_in_notes_and_drafts():
+    """With only the general action set, the live guardrail masked nothing."""
+    for entity in guardrail()["SensitiveInformationPolicyConfig"]["PiiEntitiesConfig"]:
+        assert entity["InputEnabled"] is True and entity["OutputEnabled"] is True
+        assert entity["InputAction"] == entity["OutputAction"] == "ANONYMIZE"
