@@ -19,7 +19,7 @@ from pipeline_definition import build_definition
 from features import RAW_FEATURES, TARGET
 
 ROOT = Path(__file__).parents[1]
-REGION = "us-east-1"
+REGION = "ap-south-1"
 TRAINING, SERVING = "repo@sha256:train", "repo@sha256:serve"
 
 
@@ -146,14 +146,14 @@ def aws(monkeypatch):
 def test_run_command_end_to_end(aws, monkeypatch, tmp_path, capsys, failures, code):
     """Runs twice, so both creating and updating the pipeline are covered."""
     s3 = boto3.client("s3", region_name=REGION)
-    s3.create_bucket(Bucket="test-bucket")
+    s3.create_bucket(Bucket="test-bucket", CreateBucketConfiguration={"LocationConstraint": REGION})
 
     def finish(sagemaker, execution_arn):
         report = json.dumps({"gate": {"failures": failures}})
         s3.put_object(Bucket="test-bucket", Key=f"runs/{execution_arn.rsplit('/', 1)[-1]}/evaluation/evaluation.json", Body=report)
         return "Failed" if failures else "Succeeded"
 
-    group = "arn:aws:sagemaker:us-east-1:123456789012:model-package/predictive-maintenance/7"
+    group = "arn:aws:sagemaker:ap-south-1:123456789012:model-package/predictive-maintenance/7"
     step = (
         {"StepName": "RejectModel", "StepStatus": "Failed", "FailureReason": "account 123456789012"} if failures
         else {"StepName": "Register", "StepStatus": "Succeeded", "Metadata": {"RegisterModel": {"Arn": group}}}

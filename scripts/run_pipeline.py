@@ -79,7 +79,7 @@ def main():
     parser.add_argument("--version", required=True, help="Unique release label")
     parser.add_argument("--training-image", required=True)
     parser.add_argument("--serving-image", required=True)
-    parser.add_argument("--region", default="us-east-1")
+    parser.add_argument("--region", default="ap-south-1")
     parser.add_argument("--git-commit", default=os.environ.get("GITHUB_SHA", "local"))
     parser.add_argument("--training-instance", default="ml.t3.large")
     parser.add_argument("--processing-instance", default="ml.t3.medium")

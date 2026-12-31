@@ -1,0 +1,65 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: The work order function and its signed-only URL. Applied by scripts/deploy_app.py.
+
+Parameters:
+  CodeBucket:
+    Type: String
+  CodeKey:
+    Type: String
+    AllowedPattern: "app/[a-f0-9]{12}\\.zip"
+  Release:
+    Type: String
+  RoleArn:
+    Type: String
+  EndpointName:
+    Type: String
+  GuardrailId:
+    Type: String
+  GuardrailVersion:
+    Type: String
+    AllowedPattern: "[1-9][0-9]*"
+    ConstraintDescription: Must be a published version, never DRAFT.
+  ModelId:
+    Type: String
+
+Resources:
+  Logs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}"
+      RetentionInDays: 7
+
+  Function:
+    Type: AWS::Lambda::Function
+    DependsOn: Logs
+    Properties:
+      FunctionName: !Ref AWS::StackName
+      Description: Predicts failure risk and drafts a work order for a supervisor to approve
+      Runtime: python3.12
+      Architectures: [x86_64]
+      Handler: handler.lambda_handler
+      Role: !Ref RoleArn
+      Code: {S3Bucket: !Ref CodeBucket, S3Key: !Ref CodeKey}
+      MemorySize: 512
+      Timeout: 180 # longer than every call and retry added together, including a slow first prediction
+      Environment:
+        Variables:
+          APP_RELEASE: !Ref Release
+          ENDPOINT_NAME: !Ref EndpointName
+          GUARDRAIL_ID: !Ref GuardrailId
+          GUARDRAIL_VERSION: !Ref GuardrailVersion
+          MODEL_ID: !Ref ModelId
+      Tags:
+        - {Key: project, Value: predictive-maintenance}
+
+  Url:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt Function.Arn
+      AuthType: AWS_IAM
+
+Outputs:
+  Url:
+    Value: !GetAtt Url.FunctionUrl

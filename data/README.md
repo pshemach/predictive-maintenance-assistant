@@ -15,3 +15,7 @@ The data is synthetic: 10,000 rows, no missing values, 339 failures (3.39%).
 - 18 rows have a failure type recorded but are not labelled as failures.
 
 The labels are used as published. The model never sees the failure-type columns.
+
+## Synthetic requests
+
+`synthetic/` holds sample readings, and `synthetic/requests/` holds full requests with a technician's note. Every name, ID number, phone number and email address in them is fabricated.

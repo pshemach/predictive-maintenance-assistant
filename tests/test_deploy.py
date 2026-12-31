@@ -12,7 +12,7 @@ import deploy_approved as deploy
 import serve
 from project import PROJECT, repository
 
-REGION, ACCOUNT, BUCKET = "us-east-1", "123456789012", "test-bucket"
+REGION, ACCOUNT, BUCKET = "ap-south-1", "123456789012", "test-bucket"
 IMAGE = f"{repository(ACCOUNT, REGION)}@sha256:{'a' * 64}"
 
 

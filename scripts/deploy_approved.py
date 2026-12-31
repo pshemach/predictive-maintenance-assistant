@@ -48,21 +48,21 @@ def find_release(sagemaker, account: str, region: str, bucket: str, number: int)
     return {"number": number, "release": version, "image": image, "model": model}
 
 
-def apply_stack(cloudformation, parameters: dict):
-    """Create or update the endpoint stack and wait for it."""
+def apply_stack(cloudformation, parameters: dict, stack: str = PROJECT, template: Path = TEMPLATE):
+    """Create or update a stack and wait for it."""
     settings = {
-        "StackName": PROJECT,
-        "TemplateBody": TEMPLATE.read_text(encoding="utf-8"),
+        "StackName": stack,
+        "TemplateBody": template.read_text(encoding="utf-8"),
         "Parameters": [{"ParameterKey": key, "ParameterValue": value} for key, value in parameters.items()],
     }
     try:
-        status = cloudformation.describe_stacks(StackName=PROJECT)["Stacks"][0]["StackStatus"]
+        status = cloudformation.describe_stacks(StackName=stack)["Stacks"][0]["StackStatus"]
     except ClientError as error:
         if "does not exist" not in str(error):
             raise
         status = None
     if status in ("ROLLBACK_COMPLETE", "ROLLBACK_FAILED", "CREATE_FAILED"):
-        raise SystemExit(f"The first deployment failed ({status}). Delete the {PROJECT} stack, then try again.")
+        raise SystemExit(f"The first deployment failed ({status}). Delete the {stack} stack, then try again.")
 
     try:
         if status:
@@ -76,12 +76,12 @@ def apply_stack(cloudformation, parameters: dict):
         raise
     waiter = cloudformation.get_waiter("stack_update_complete" if status else "stack_create_complete")
     try:
-        waiter.wait(StackName=PROJECT, WaiterConfig={"Delay": 15, "MaxAttempts": 120})
+        waiter.wait(StackName=stack, WaiterConfig={"Delay": 15, "MaxAttempts": 120})
     except WaiterError as error:
-        for event in cloudformation.describe_stack_events(StackName=PROJECT)["StackEvents"][:30]:
+        for event in cloudformation.describe_stack_events(StackName=stack)["StackEvents"][:30]:
             if event["ResourceStatus"].endswith("_FAILED"):
                 print(f"{event['LogicalResourceId']}: {event.get('ResourceStatusReason', '')}", file=sys.stderr)
-        raise SystemExit("The deployment failed. CloudFormation keeps or restores the previous endpoint.") from error
+        raise SystemExit("The deployment failed. CloudFormation keeps or restores the previous version.") from error
 
 
 def unsigned_status(region: str) -> int:
@@ -124,7 +124,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model-version", type=int, required=True, help="Version number in the model registry")
     parser.add_argument("--bucket", required=True)
-    parser.add_argument("--region", default="us-east-1")
+    parser.add_argument("--region", default="ap-south-1")
     parser.add_argument("--serving-mode", choices=["Serverless", "Instance"], default="Serverless")
     parser.add_argument("--output-dir", default="build/deployment")
     args = parser.parse_args()

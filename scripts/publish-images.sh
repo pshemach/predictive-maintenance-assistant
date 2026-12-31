@@ -9,7 +9,7 @@ if [[ ! "$version" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,100}$ ]]; then
   echo "Invalid release version." >&2
   exit 2
 fi
-region="${AWS_REGION:-us-east-1}"
+region="${AWS_REGION:-ap-south-1}"
 repository=predictive-maintenance
 export AWS_PAGER=""
 

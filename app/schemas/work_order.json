@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "properties": {
+    "machine_id": {"type": "string", "description": "The machine_id from the data, unchanged"},
+    "risk_percent": {"type": "integer", "description": "The risk_percent from the data, unchanged"},
+    "priority": {"type": "string", "enum": ["MEDIUM", "HIGH", "URGENT"]},
+    "summary": {"type": "string", "description": "What is happening and why it matters, in one to three sentences"},
+    "likely_causes": {"type": "array", "items": {"type": "string"}, "description": "One to three possible causes"},
+    "inspection_steps": {"type": "array", "items": {"type": "string"}, "description": "Three to six checks, in order"}
+  },
+  "required": ["machine_id", "risk_percent", "priority", "summary", "likely_causes", "inspection_steps"],
+  "additionalProperties": false
+}

@@ -1,0 +1,5 @@
+{
+  "machine_id": "CNC-07",
+  "reading": {"type": "L", "air_temperature_k": 298.1, "process_temperature_k": 308.6, "rotational_speed_rpm": 1350, "torque_nm": 65, "tool_wear_min": 220},
+  "technician_note": "Grinding noise from the spindle since 06:30 and the finish is rough. Reported by Nimal Perera, EMP-1042, NIC 852341234V. Call me on 077 123 4567 or nimal.perera@example.com."
+}

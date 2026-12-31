@@ -65,3 +65,13 @@ Saved model with threshold 0.1381
   }
 }
 Containers passed: prepare, train, evaluate, serve, and HTTP 400 for an invalid reading.
+passed: healthy, simulated normal -> HTTP 200, no work order
+passed: at-risk-with-personal-data, simulated normal -> HTTP 200, foundation_model
+passed: at-risk-with-personal-data, simulated unsafe_phrase -> HTTP 200, template, OUTPUT_UNSAFE
+passed: at-risk-with-personal-data, simulated unsafe_subtle -> HTTP 200, template, OUTPUT_UNSAFE
+passed: at-risk-with-personal-data, simulated malformed -> HTTP 200, template, OUTPUT_INVALID
+passed: at-risk-with-personal-data, simulated model_denied -> HTTP 200, template, MODEL_UNAVAILABLE
+passed: at-risk-with-personal-data, simulated guardrail_down_input -> HTTP 200, template, MASKING_UNAVAILABLE
+passed: at-risk-prompt-injection, simulated normal -> HTTP 200, template, NOTE_BLOCKED
+passed: at-risk-with-personal-data, simulated endpoint_down -> HTTP 503, no work order
+Work order function passed in the AWS Lambda image. Responses: build/smoke/work-orders.json
