@@ -1,0 +1,48 @@
+# Runs the SageMaker training pipeline. It never approves or deploys a model.
+name: Train
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ml/**
+      - pipeline/**
+      - data/raw/**
+      - requirements-*.txt
+
+permissions:
+  contents: read
+  id-token: write # lets GitHub request short-lived AWS credentials
+
+concurrency:
+  group: train
+  cancel-in-progress: false
+
+jobs:
+  train:
+    # Skipped until the AWS setup is done and the repository variables exist.
+    if: vars.AWS_TRAIN_ROLE_ARN != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-*.txt
+      - run: python -m pip install -r requirements-dev.txt -r requirements-pipeline.txt
+      - run: python -m pytest
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_TRAIN_ROLE_ARN }}
+          aws-region: us-east-1
+          role-duration-seconds: 7200
+      - name: Run the pipeline and wait
+        env:
+          BUCKET: ${{ vars.PIPELINE_BUCKET }}
+          ROLE_ARN: ${{ vars.SAGEMAKER_ROLE_ARN }}
+        run: python pipeline/run.py --bucket "$BUCKET" --role-arn "$ROLE_ARN" --region us-east-1

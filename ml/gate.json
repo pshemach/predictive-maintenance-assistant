@@ -1,0 +1,14 @@
+{
+  "minimums": {
+    "recall": 0.75,
+    "precision": 0.60,
+    "pr_auc": 0.75,
+    "failures_in_test": 50
+  },
+  "reasons": {
+    "recall": "A missed failure means unplanned downtime, which is the costlier error.",
+    "precision": "Too many false alarms and technicians stop trusting the alerts.",
+    "pr_auc": "Suits rare failures and does not depend on one decision threshold.",
+    "failures_in_test": "With fewer failures the scores are too noisy to trust."
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "metrics": {
+    "recall": 0.0,
+    "precision": 0.0,
+    "pr_auc": 0.034,
+    "failures_in_test": 68
+  },
+  "gate": {
+    "passed": false,
+    "passed_number": 0,
+    "failures": [
+      "recall 0 is below the minimum 0.75",
+      "precision 0 is below the minimum 0.6",
+      "pr_auc 0.034 is below the minimum 0.75"
+    ],
+    "minimums": {
+      "recall": 0.75,
+      "precision": 0.6,
+      "pr_auc": 0.75,
+      "failures_in_test": 50
+    }
+  },
+  "report_only": {
+    "accuracy": 0.966,
+    "recall_95_interval": [
+      0.0,
+      0.05347319658804926
+    ],
+    "confusion": {
+      "tn": 1932,
+      "fp": 0,
+      "fn": 68,
+      "tp": 0
+    },
+    "by_product_type": {
+      "H": {
+        "failures": 3,
+        "detected": 0
+      },
+      "L": {
+        "failures": 41,
+        "detected": 0
+      },
+      "M": {
+        "failures": 24,
+        "detected": 0
+      }
+    },
+    "threshold": 0.5,
+    "test_rows": 2000
+  }
+}
