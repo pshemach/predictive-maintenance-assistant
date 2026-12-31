@@ -13,7 +13,7 @@ from evaluate import evaluate
 from features import EXCLUDED, RAW_FEATURES, TARGET
 from gate import load_minimums
 
-ML = Path(__file__).parents[1] / "ml"
+SRC = Path(__file__).parents[1] / "src"
 
 
 @pytest.fixture(scope="module")
@@ -38,7 +38,7 @@ def test_rejected_model_stops_the_command(never_predicts_failure, parts, tmp_pat
     joblib.dump(never_predicts_failure, tmp_path / "model.joblib")
     (tmp_path / "metadata.json").write_text(json.dumps({"threshold": 0.5}))
     parts["test"].to_csv(tmp_path / "test.csv", index=False)
-    command = [sys.executable, str(ML / "evaluate.py"), "--model-dir", tmp_path, "--test", tmp_path]
+    command = [sys.executable, str(SRC / "evaluate.py"), "--model-dir", tmp_path, "--test", tmp_path]
     run = subprocess.run([*command, "--output-dir", tmp_path, "--fail-on-gate"], capture_output=True, text=True)
     assert run.returncode == 1, run.stderr
     report = json.loads((tmp_path / "evaluation.json").read_text())

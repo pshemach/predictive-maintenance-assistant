@@ -1,0 +1,76 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Live endpoint for one approved model version. Applied by scripts/deploy_approved.py.
+  Adapted from template.yaml in the SageMaker AI workshop (see NOTICE.md).
+
+Parameters:
+  ImageUri:
+    Type: String
+    Description: Serving image, pinned by digest
+    AllowedPattern: ".+@sha256:[a-f0-9]{64}"
+  ModelDataUrl:
+    Type: String
+    AllowedPattern: "s3://.+/model\\.tar\\.gz"
+  ServingRoleArn:
+    Type: String
+  ServingMode:
+    Type: String
+    Default: Serverless
+    AllowedValues: [Serverless, Instance]
+    Description: >-
+      Serverless has no charge while idle. Instance is billed every hour until it is deleted.
+      To change the mode of a live endpoint, delete this stack first.
+  InstanceType:
+    Type: String
+    Default: ml.t2.medium
+
+Conditions:
+  UseInstance: !Equals [!Ref ServingMode, Instance]
+
+Resources:
+  Logs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/aws/sagemaker/Endpoints/${AWS::StackName}"
+      RetentionInDays: 7
+
+  Model:
+    Type: AWS::SageMaker::Model
+    Properties:
+      ExecutionRoleArn: !Ref ServingRoleArn
+      # Serverless endpoints do not support network isolation.
+      EnableNetworkIsolation: !If [UseInstance, true, false]
+      PrimaryContainer:
+        Image: !Ref ImageUri
+        ModelDataUrl: !Ref ModelDataUrl
+      Tags:
+        - {Key: project, Value: !Ref AWS::StackName}
+
+  EndpointConfig:
+    Type: AWS::SageMaker::EndpointConfig
+    Properties:
+      ProductionVariants:
+        - VariantName: AllTraffic
+          ModelName: !GetAtt Model.ModelName
+          InitialVariantWeight: 1
+          InitialInstanceCount: !If [UseInstance, 1, !Ref AWS::NoValue]
+          InstanceType: !If [UseInstance, !Ref InstanceType, !Ref AWS::NoValue]
+          ServerlessConfig: !If
+            - UseInstance
+            - !Ref AWS::NoValue
+            - {MemorySizeInMB: 2048, MaxConcurrency: 2}
+      Tags:
+        - {Key: project, Value: !Ref AWS::StackName}
+
+  Endpoint:
+    Type: AWS::SageMaker::Endpoint
+    DependsOn: Logs
+    Properties:
+      EndpointName: !Ref AWS::StackName
+      EndpointConfigName: !GetAtt EndpointConfig.EndpointConfigName
+
+Outputs:
+  EndpointName:
+    Value: !GetAtt Endpoint.EndpointName

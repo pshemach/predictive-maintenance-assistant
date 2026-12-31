@@ -1,16 +1,21 @@
 [project]
 name = "predictive-maintenance-assistant"
 version = "0.1.0"
-description = "Add your description here"
+description = "Predicts machine failure and drafts a work order for a supervisor to approve"
 readme = "README.md"
 requires-python = ">=3.12"
+# Installed in the training and serving images.
 dependencies = [
-    "cfn-lint==1.64.0",
-    "joblib==1.4.2",
-    "moto[s3]==5.2.7",
-    "numpy==1.26.4",
+    "joblib==1.6.0",
+    "numpy==2.4.6",
     "pandas==2.2.3",
-    "pytest==8.3.4",
-    "sagemaker==3.34.0",
-    "scikit-learn==1.4.2",
+    "scikit-learn==1.9.0",
+]
+
+[dependency-groups]
+dev = [
+    "boto3==1.45.11",
+    "cfn-lint==1.64.0",
+    "moto[cloudformation,s3,sagemaker]==5.2.7",
+    "pytest==9.2.0",
 ]

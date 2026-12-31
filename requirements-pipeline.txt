@@ -1,3 +1,0 @@
-sagemaker==3.34.0
-moto[s3]==5.2.7
-cfn-lint==1.64.0

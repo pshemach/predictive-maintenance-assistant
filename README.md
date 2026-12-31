@@ -2,38 +2,64 @@
 
 Predicts machine failure from sensor readings and, for machines at risk, drafts a work order for a supervisor to approve.
 
-**Status:** phase 2 of 6. The local model and release gate work. The cloud training pipeline is written and tested offline, but has **not yet run on AWS**.
+**Status:** the model, release gate, cloud pipeline and deployment code are written and tested offline. **Nothing has run on AWS yet.** The work order part is not built yet.
+
+| Stage | What happens | Where |
+|---|---|---|
+| **Train** | GitHub builds the images. SageMaker prepares the data, trains and evaluates. | [`train.yml`](.github/workflows/train.yml), [`pipeline_definition.py`](scripts/pipeline_definition.py) |
+| **Gate** | A model that misses any limit stops the run. A passing model is registered as pending. | [`gate.json`](src/gate.json), [`gate.py`](src/gate.py) |
+| **Approve** | A person reviews the results and approves one version. | SageMaker Model Registry |
+| **Deploy** | A separate workflow deploys that exact version and checks the live endpoint. | [`deploy.yml`](.github/workflows/deploy.yml), [`deploy_approved.py`](scripts/deploy_approved.py) |
+
+| Folder | Contents |
+|---|---|
+| `src/` | Data preparation, training, evaluation, release gate and serving. This code runs in the containers. |
+| `scripts/` | Build and test the containers, run the cloud pipeline, deploy an approved version. |
+| `infra/` | CloudFormation templates for AWS. |
+| `tests/`, `data/`, `docs/` | Tests, dataset and sample readings, evidence. |
 
 ## Run it locally
 
-You need Python 3.11. These commands are for PowerShell, run from this folder.
-
-On Windows, keep the project in a short path such as `C:\dev\`. In a deeply nested folder, scikit-learn fails to load with "The filename or extension is too long".
+You need [uv](https://docs.astral.sh/uv/). These commands are for PowerShell, run from this folder. On Windows, keep the project in a short path such as `C:\dev\`. In a deeply nested folder, scikit-learn fails to load with "The filename or extension is too long".
 
 ```powershell
-py -3.11 -m venv .venv
-.venv\Scripts\python -m pip install -r requirements-dev.txt
+uv sync
+uv run pytest
 
-.venv\Scripts\python ml\prepare.py --input data\raw\ai4i2020.csv --output-dir build\data
-.venv\Scripts\python ml\train.py --train build\data\train --validation build\data\validation --model-dir build\model
-.venv\Scripts\python ml\evaluate.py --model-dir build\model --test build\data\test --output-dir build\evaluation --fail-on-gate
-
-.venv\Scripts\python -m pytest
+uv run python src/prepare.py --input data/raw/ai4i2020.csv --output-dir build/data
+uv run python src/train.py --train build/data/train --validation build/data/validation --model-dir build/model
+uv run python src/evaluate.py --model-dir build/model --test build/data/test --output-dir build/evaluation --fail-on-gate
 ```
 
-A warning about counting physical CPU cores is harmless.
-
-scikit-learn is pinned to 1.9.0 to match the SageMaker container (`1.9-0`), which AWS supports until July 2027.
-
-The pipeline tests are skipped unless you also install the SageMaker SDK, which is a large download:
+To try the model over HTTP, start it in one terminal:
 
 ```powershell
-.venv\Scripts\python -m pip install -r requirements-pipeline.txt
+uv run python src/serve.py serve --host 127.0.0.1 --model-dir build/model
 ```
+
+Then send a reading from another:
+
+```powershell
+curl.exe -H "Content-Type: application/json" --data-binary "@data/synthetic/reading-failing.json" http://127.0.0.1:8080/invocations
+```
+
+A warning about counting physical CPU cores is harmless. After changing packages in `pyproject.toml`, run `uv lock` and the two `uv export` commands shown at the top of `requirements.txt` and `requirements-dev.txt`.
+
+## Test the real containers with Docker
+
+SageMaker runs this project in two containers built from the [`Dockerfile`](Dockerfile). With Docker Desktop running, this command builds both, then prepares the data, trains, evaluates and serves inside them. It needs no AWS account. In PowerShell:
+
+```powershell
+& "C:\Program Files\Git\bin\bash.exe" scripts/smoke-containers.sh
+```
+
+Plain `bash` in PowerShell can open WSL instead of Git Bash and fail. On Linux or macOS, use `bash scripts/smoke-containers.sh`.
+
+CI runs the same test on every push.
 
 ## Release gate
 
-A model is registered only if it passes every check in [`ml/gate.json`](ml/gate.json) on the test data. Accuracy is reported but not used, because a model that never predicts a failure is still about 97% accurate.
+A model is registered only if it passes every check in [`src/gate.json`](src/gate.json) on the test data. Accuracy is reported but not used, because a model that never predicts a failure is still about 97% accurate.
 
 | Check | Minimum | Cross-validated baseline, mean (lowest) | Test result |
 |---|---|---|---|
@@ -42,7 +68,7 @@ A model is registered only if it passes every check in [`ml/gate.json`](ml/gate.
 | PR-AUC | 0.75 | 0.86 (0.81) | 0.908 |
 | Failures in the test set | 50 | n/a | 68 |
 
-The limits were set from the baseline (`ml/baseline.py`), which never reads the test data, and frozen before the test data was first scored. The project later moved from scikit-learn 1.4.2 to 1.9.0, because AWS no longer supports the older container. That meant scoring the test data a second time. The limits, features and model settings did not change.
+The limits were set from the baseline (`src/baseline.py`), which never reads the test data, and frozen before the test data was first scored. The project later moved from scikit-learn 1.4.2 to 1.9.0, because AWS no longer supports the older container. That meant scoring the test data a second time. The limits, features and model settings did not change.
 
 **Limitations**
 - The test set has only 68 failures, so the 95% interval for recall is 0.77 to 0.93.
@@ -55,58 +81,103 @@ The limits were set from the baseline (`ml/baseline.py`), which never reads the 
 
 Evidence: [`docs/evidence/`](docs/evidence/)
 
-## Cloud training pipeline
+## Set up AWS (once)
 
-`pipeline/definition.py` defines five steps in SageMaker Pipelines:
+This needs an AWS account and creates billable resources. The commands are for [AWS CloudShell](https://console.aws.amazon.com/cloudshell) in **us-east-1**, which already has the AWS CLI and Git, so nothing has to be installed on your computer.
 
-1. **Prepare** checks and splits the data.
-2. **Train** fits the model and packs its serving code with it.
-3. **Evaluate** scores the test data and writes `evaluation.json`.
-4. **ReleaseGate** reads the decision made by `ml/gate.py`, the same file the local tests use.
-5. **Register** adds the model as `PendingManualApproval`, or **RejectModel** stops the run and registers nothing.
+1. Get the code:
 
-Each registered version records its Git commit and the SHA-256 of its training data.
-
-`.github/workflows/train.yml` tests the code and then runs the pipeline, when training code changes on `main` or when started by hand. It is skipped until the variables below exist. Its AWS role can start training but cannot approve or deploy a model.
-
-### Set up AWS (once)
-
-This creates billable resources when the pipeline runs. You need the AWS CLI, signed in to your account, and the GitHub CLI.
-
-1. Create the GitHub repository, then get the owner ID and repository ID:
-
-   ```powershell
-   gh api repos/OWNER/REPO --jq '.owner.id, .id'
+   ```bash
+   git clone https://github.com/pshemach/predictive-maintenance-assistant.git && cd predictive-maintenance-assistant
    ```
 
-2. Create the AWS resources. Replace the placeholders, using the two IDs from step 1. If your account already has GitHub's OIDC provider, add `CreateGitHubOidcProvider=false`.
+2. Create the storage, image repository, model registry group and roles. Replace `YOUR_EMAIL` to get spending alerts.
 
-   ```powershell
-   aws cloudformation deploy --region us-east-1 --stack-name predictive-maintenance --template-file infra/bootstrap.yaml --capabilities CAPABILITY_IAM --parameter-overrides "GitHubSubject=repo:OWNER@OWNER_ID/REPO@REPO_ID:ref:refs/heads/main" "BudgetEmail=YOUR_EMAIL"
+   ```bash
+   aws cloudformation deploy --stack-name predictive-maintenance-setup --template-file infra/setup.yaml \
+     --capabilities CAPABILITY_NAMED_IAM --parameter-overrides \
+     "GitHubSubject=repo:pshemach@115921807/predictive-maintenance-assistant@1519337249:ref:refs/heads/master" \
+     "BudgetEmail=YOUR_EMAIL"
    ```
 
-   Repositories created before 15 July 2026 normally use the older form, `repo:OWNER/REPO:ref:refs/heads/main`.
+   `GitHubSubject` names the only repository and branch allowed to use the roles. If you rename the branch or fork the repository, find the new value with:
 
-3. Show the values that GitHub needs:
-
-   ```powershell
-   aws cloudformation describe-stacks --region us-east-1 --stack-name predictive-maintenance --query "Stacks[0].Outputs"
+   ```bash
+   gh api repos/OWNER/REPO --jq '"repo:\(.owner.login)@\(.owner.id)/\(.name)@\(.id):ref:refs/heads/\(.default_branch)"'
    ```
 
-4. In GitHub, open **Settings > Secrets and variables > Actions > Variables** and add `PIPELINE_BUCKET`, `SAGEMAKER_ROLE_ARN` and `AWS_TRAIN_ROLE_ARN`. These are not secrets.
+   If the account already has GitHub's OIDC provider, add `CreateGitHubOidcProvider=false`.
 
-5. Start the **Train** workflow from the Actions tab.
+3. Show the bucket name:
 
-To run the pipeline from your own computer instead:
+   ```bash
+   aws cloudformation describe-stacks --stack-name predictive-maintenance-setup --query "Stacks[0].Outputs" --output table
+   ```
 
-```powershell
-.venv\Scripts\python pipeline\run.py --bucket BUCKET_NAME --role-arn EXECUTION_ROLE_ARN
+4. In GitHub, open **Settings > Secrets and variables > Actions** and add:
+
+   | Kind | Name | Value |
+   |---|---|---|
+   | Variable | `PIPELINE_BUCKET` | The bucket name from step 3 |
+   | Secret | `AWS_ACCOUNT_ID` | Your 12-digit account number. Saving it as a secret hides it in the public logs. |
+
+5. Optional: create a Studio workspace to view the pipeline graph and approve models there.
+
+   ```bash
+   aws cloudformation deploy --stack-name predictive-maintenance-studio --template-file infra/studio.yaml \
+     --capabilities CAPABILITY_IAM --parameter-overrides "ArtifactBucket=BUCKET_NAME"
+   ```
+
+Check the account's SageMaker quotas for `ml.t3.large` training and `ml.t3.medium` processing jobs. To use other types, set the GitHub variables `TRAINING_INSTANCE_TYPE` and `PROCESSING_INSTANCE_TYPE`.
+
+## Train, approve and deploy
+
+1. **Train.** Run the **Train** workflow from the Actions tab. It also runs when training code changes on the default branch. The run summary gives the registered version number.
+2. **Approve.** Review `evaluation.json` in the run's `training-evidence` file, then approve the version in Studio or in CloudShell:
+
+   ```bash
+   VERSION=1
+   ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+   aws sagemaker update-model-package --model-approval-status Approved \
+     --model-package-arn "arn:aws:sagemaker:us-east-1:$ACCOUNT:model-package/predictive-maintenance/$VERSION" \
+     --approval-description "Reason for approving"
+   ```
+
+3. **Deploy.** Run the **Deploy** workflow with that version number. It refuses a version that is not approved. After deploying, it checks a healthy reading, a failing reading and the live model version, and confirms that an unsigned request gets HTTP 403.
+
+**To roll back,** run **Deploy** again with the last good approved version. The same checks confirm that the older version is live. Then set the faulty version to `Rejected` so it cannot be deployed again.
+
+The default endpoint is serverless, so it has no compute charge while idle. If serverless is not available in your account, choose `Instance`, which is billed until you delete it.
+
+## Remove everything
+
+Run these in CloudShell when you have saved your evidence. They permanently delete the endpoint, models, data and images.
+
+```bash
+aws cloudformation delete-stack --stack-name predictive-maintenance
+aws cloudformation delete-stack --stack-name predictive-maintenance-studio
+aws cloudformation wait stack-delete-complete --stack-name predictive-maintenance
+aws cloudformation wait stack-delete-complete --stack-name predictive-maintenance-studio
+aws sagemaker delete-pipeline --pipeline-name predictive-maintenance
+for arn in $(aws sagemaker list-model-packages --model-package-group-name predictive-maintenance --query 'ModelPackageSummaryList[].ModelPackageArn' --output text); do
+  aws sagemaker delete-model-package --model-package-name "$arn"
+done
+aws s3 rm "s3://BUCKET_NAME" --recursive
+aws cloudformation delete-stack --stack-name predictive-maintenance-setup
 ```
 
-### Remove everything
+## Reused code
 
-Delete the registered model versions, empty the bucket, and then delete the pipeline and the `predictive-maintenance` stack. The stack cannot be deleted while the bucket or model group still has contents.
+The deployment approach comes from the course workshop, [SageMaker AI Signal → Insight → Action](https://github.com/rav94/sagemaker-ai-signal-to-action-workshop) (MIT licence, see [NOTICE.md](NOTICE.md)).
 
-## Code origin
+| Adapted from the workshop | Changed for this project |
+|---|---|
+| `Dockerfile`, `src/serve.py` | Sensor readings instead of text, strict input checks, readings never logged |
+| `scripts/pipeline_definition.py` | A separate data preparation step, and a gate with four limits instead of one |
+| `scripts/deploy_approved.py`, `deploy.yml` | Rewritten in Python with tests, deploys by version number, checks two readings and unsigned access |
+| `infra/setup.yaml`, `infra/endpoint.yaml` | One setup stack, a training role for GitHub, serverless endpoint |
+| `infra/studio.yaml`, `scripts/publish-images.sh`, `scripts/smoke-containers.sh` | Adjusted to this project. The container test also runs data preparation and the release gate. |
 
-All code in this repository was written for this project with help from Claude Code. No workshop code has been reused so far.
+**Written for this project:** the use case, data checks, features, model, threshold choice, release gate, automated training from GitHub (`train.yml`, `scripts/run_pipeline.py`) and all tests.
+
+The code was written with help from Claude Code. The data source is in [`data/README.md`](data/README.md).

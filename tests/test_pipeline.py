@@ -1,194 +1,182 @@
 """Checks the cloud pipeline without AWS: its structure, and each step's real command run locally."""
 
-import io
 import json
-import os
 import shutil
 import subprocess
 import sys
 import tarfile
+import tomllib
 from pathlib import Path
-
-import pytest
-
-pytest.importorskip("sagemaker", reason="install requirements-pipeline.txt to test the cloud pipeline")
 
 import boto3
 import joblib
+import pytest
 from moto import mock_aws
 from sklearn.dummy import DummyClassifier
 
+import run_pipeline as run
+from pipeline_definition import build_definition
 from features import RAW_FEATURES, TARGET
 
 ROOT = Path(__file__).parents[1]
-BUCKET = "test-bucket"
-ROLE = "arn:aws:iam::111122223333:role/test"
-CONTAINER = "/opt/ml/processing"
+REGION = "us-east-1"
+TRAINING, SERVING = "repo@sha256:train", "repo@sha256:serve"
 
 
 @pytest.fixture(scope="module")
-def built():
-    """The generated pipeline definition, and the code bundle each processing step would download."""
-    with pytest.MonkeyPatch.context() as patch, mock_aws():
-        patch.setenv("AWS_DEFAULT_REGION", "")  # restored afterwards; run.py must set it itself
-        for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
-            patch.setenv(name, "testing")
-        s3 = boto3.client("s3", region_name="us-east-1")
-        s3.create_bucket(Bucket=BUCKET)
-
-        import run
-
-        pipeline = run.build_pipeline(
-            run.make_session("us-east-1", BUCKET), ROLE, BUCKET, "pipeline", "models", "ml.m5.large"
-        )
-        definition = json.loads(pipeline.definition())
-        bundles = {}
-        for step in definition["Steps"]:
-            for item in step["Arguments"].get("ProcessingInputs", []):
-                if item["InputName"] == "code":
-                    key = item["S3Input"]["S3Uri"].removeprefix(f"s3://{BUCKET}/") + "sourcedir.tar.gz"
-                    bundles[step["Name"]] = s3.get_object(Bucket=BUCKET, Key=key)["Body"].read()
-    return {step["Name"]: step for step in definition["Steps"]}, bundles
+def definition():
+    return build_definition(
+        bucket="test-bucket", data_uri="s3://test-bucket/data/abc/", data_sha256="abc", training_image=TRAINING,
+        serving_image=SERVING, job_role="role", model_group="models", version="v1", git_commit="c0ffee",
+    )
 
 
-def test_a_model_is_registered_only_after_the_gate(built):
-    steps, _ = built
+@pytest.fixture(scope="module")
+def steps(definition):
+    return {step["Name"]: step for step in definition["Steps"]}
+
+
+def test_a_model_is_registered_only_after_the_gate(steps):
     assert list(steps) == ["Prepare", "Train", "Evaluate", "ReleaseGate"]
     gate = steps["ReleaseGate"]["Arguments"]
     assert [step["Type"] for step in gate["IfSteps"]] == ["RegisterModel"]
     assert [step["Type"] for step in gate["ElseSteps"]] == ["Fail"]
 
 
-def test_registered_models_wait_for_approval_and_are_traceable(built):
-    register = built[0]["ReleaseGate"]["Arguments"]["IfSteps"][0]["Arguments"]
+def test_registered_models_wait_for_approval_and_are_traceable(steps):
+    register = steps["ReleaseGate"]["Arguments"]["IfSteps"][0]["Arguments"]
     assert register["ModelApprovalStatus"] == "PendingManualApproval"
-    assert set(register["CustomerMetadataProperties"]) == {"git_commit", "data_sha256"}
-    container = register["InferenceSpecification"]["Containers"][0]
-    assert container["ModelDataUrl"] == {"Get": "Steps.Train.ModelArtifacts.S3ModelArtifacts"}
-
-
-def test_container_matches_the_pinned_scikit_learn(built):
-    pinned = next(
-        line.split("==")[1] for line in (ROOT / "requirements-dev.txt").read_text().splitlines()
-        if line.startswith("scikit-learn==")
-    )
-    major, minor, _ = pinned.split(".")
-    steps = built[0]
-    images = [steps[name]["Arguments"]["AppSpecification"]["ImageUri"] for name in ("Prepare", "Evaluate")]
-    images.append(steps["Train"]["Arguments"]["AlgorithmSpecification"]["TrainingImage"])
-    assert all(f"sagemaker-scikit-learn:{major}.{minor}-" in image for image in images)
-
-
-def run_processing(built, name, script, root):
-    """Run a step's own arguments and uploaded code, with container paths moved under root."""
-    steps, bundles = built
-    code = root / f"{name}-code"
-    with tarfile.open(fileobj=io.BytesIO(bundles[name])) as tar:
-        tar.extractall(code)  # our own bundle, built a moment ago
-    arguments = [
-        str(root) + item.removeprefix(CONTAINER) if item.startswith(CONTAINER) else item
-        for item in steps[name]["Arguments"]["AppSpecification"]["ContainerArguments"]
+    assert register["CustomerMetadataProperties"] == {
+        "release_version": "v1", "git_commit": "c0ffee", "data_sha256": "abc",
+    }
+    assert register["InferenceSpecification"]["Containers"] == [
+        {"Image": SERVING, "ModelDataUrl": {"Get": "Steps.Train.ModelArtifacts.S3ModelArtifacts"}}
     ]
-    subprocess.run([sys.executable, str(code / script), *arguments], check=True, capture_output=True, text=True)
-    return code
 
 
-def pack(model_dir, destination):
-    destination.mkdir()
-    with tarfile.open(destination / "model.tar.gz", "w:gz") as tar:
-        for item in model_dir.iterdir():
-            tar.add(item, arcname=item.name)
+def test_references_point_to_real_steps_and_outputs(definition, steps):
+    text = json.dumps(definition)
+    for part in ("train", "validation", "test"):
+        assert f"Steps.Prepare.ProcessingOutputConfig.Outputs['{part}'].S3Output.S3Uri" in text
+        outputs = steps["Prepare"]["Arguments"]["ProcessingOutputConfig"]["Outputs"]
+        assert part in [output["OutputName"] for output in outputs]
 
 
-def branch_taken(built, root):
-    """Read the report where the condition step looks for it, and apply the condition."""
-    steps, _ = built
-    file = steps["Evaluate"]["PropertyFiles"][0]
-    output = next(
-        item for item in steps["Evaluate"]["Arguments"]["ProcessingOutputConfig"]["Outputs"]
-        if item["OutputName"] == file["OutputName"]
-    )
-    folder = root / output["S3Output"]["LocalPath"].removeprefix(f"{CONTAINER}/")
-    value = json.loads((folder / file["FilePath"]).read_text())
-    (condition,) = steps["ReleaseGate"]["Arguments"]["Conditions"]
-    for key in condition["LeftValue"]["Std:JsonGet"]["Path"].split("."):
-        value = value[key]
-    assert condition["Type"] == "Equals"
-    return "IfSteps" if value == condition["RightValue"] else "ElseSteps"
+def test_images_contain_every_script_the_pipeline_runs(steps):
+    training = (ROOT / "Dockerfile").read_text().split("AS training")[1].split("FROM")[0]
+    for name, spec in (("Prepare", "AppSpecification"), ("Train", "AlgorithmSpecification"), ("Evaluate", "AppSpecification")):
+        folder, script = steps[name]["Arguments"][spec]["ContainerEntrypoint"][1].rsplit("/", 1)
+        assert folder == "/opt/program" and f"src/{script}" in training
+
+
+def test_image_packages_match_the_project():
+    pinned = (ROOT / "requirements.txt").read_text().splitlines()
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    assert set(project["dependencies"]) <= set(pinned)
+
+
+def run_step(steps, name, root):
+    """Run a step's own command, with the container's /opt/ml moved under root."""
+    arguments = steps[name]["Arguments"]
+    spec = arguments.get("AppSpecification") or arguments["AlgorithmSpecification"]
+    script = ROOT / "src" / spec["ContainerEntrypoint"][1].rsplit("/", 1)[1]
+    command = [str(root / a.removeprefix("/opt/ml/")) if a.startswith("/opt/ml/") else a for a in spec["ContainerArguments"]]
+    subprocess.run([sys.executable, str(script), *command], check=True, capture_output=True, text=True)
 
 
 @pytest.fixture(scope="module")
-def executed(built, tmp_path_factory):
-    root = tmp_path_factory.mktemp("container")
-    (root / "raw").mkdir()
-    shutil.copy(ROOT / "data" / "raw" / "ai4i2020.csv", root / "raw")
-    code = run_processing(built, "Prepare", "prepare.py", root)
-    environment = {
-        **os.environ,
-        "SM_MODEL_DIR": str(root / "trained"),
-        "SM_CHANNEL_TRAIN": str(root / "data" / "train"),
-        "SM_CHANNEL_VALIDATION": str(root / "data" / "validation"),
-    }
-    subprocess.run([sys.executable, str(code / "train.py")], check=True, capture_output=True, env=environment)
-    shutil.copytree(root / "data" / "test", root / "test")
+def executed(steps, tmp_path_factory):
+    root = tmp_path_factory.mktemp("opt-ml")
+    raw = root / "processing" / "raw"
+    raw.mkdir(parents=True)
+    shutil.copy(ROOT / "data" / "raw" / "ai4i2020.csv", raw)
+    run_step(steps, "Prepare", root)
+    for part in ("train", "validation"):
+        shutil.copytree(root / "processing" / "data" / part, root / "input" / "data" / part)
+    run_step(steps, "Train", root)
     return root
 
 
-def test_good_model_takes_the_register_branch(built, executed, tmp_path):
-    root = tmp_path / "good"
-    shutil.copytree(executed / "test", root / "test")
-    pack(executed / "trained", root / "model")
-    run_processing(built, "Evaluate", "evaluate.py", root)
-    assert branch_taken(built, root) == "IfSteps"
+def evaluate_and_branch(steps, executed, model_dir, root):
+    """Pack a model as SageMaker does, run the Evaluate step, and apply the gate's condition."""
+    processing = root / "processing"
+    shutil.copytree(executed / "processing" / "data" / "test", processing / "test")
+    (processing / "model").mkdir()
+    with tarfile.open(processing / "model" / "model.tar.gz", "w:gz") as tar:
+        for item in model_dir.iterdir():
+            tar.add(item, arcname=item.name)
+    run_step(steps, "Evaluate", root)
+
+    file = steps["Evaluate"]["PropertyFiles"][0]
+    output = next(
+        o for o in steps["Evaluate"]["Arguments"]["ProcessingOutputConfig"]["Outputs"] if o["OutputName"] == file["OutputName"]
+    )
+    report = json.loads((root / output["S3Output"]["LocalPath"].removeprefix("/opt/ml/") / file["FilePath"]).read_text())
+    (condition,) = steps["ReleaseGate"]["Arguments"]["Conditions"]
+    value = report
+    for key in condition["LeftValue"]["Std:JsonGet"]["Path"].split("."):
+        value = value[key]
+    assert condition["Type"] == "Equals"
+    return report, "IfSteps" if value == condition["RightValue"] else "ElseSteps"
 
 
-def test_bad_model_takes_the_fail_branch(built, executed, parts, tmp_path):
-    root = tmp_path / "bad"
-    shutil.copytree(executed / "test", root / "test")
-    trained = root / "trained"
-    trained.mkdir()
+def test_good_model_takes_the_register_branch(steps, executed, tmp_path):
+    report, branch = evaluate_and_branch(steps, executed, executed / "model", tmp_path)
+    assert branch == "IfSteps" and report["model_version"] == "v1"
+
+
+def test_bad_model_takes_the_fail_branch(steps, executed, parts, tmp_path):
+    model_dir = tmp_path / "bad-model"
+    model_dir.mkdir()
     dummy = DummyClassifier(strategy="most_frequent").fit(parts["train"][RAW_FEATURES], parts["train"][TARGET])
-    joblib.dump(dummy, trained / "model.joblib")
-    (trained / "metadata.json").write_text(json.dumps({"threshold": 0.5}))
-    pack(trained, root / "model")
-    run_processing(built, "Evaluate", "evaluate.py", root)
-    assert branch_taken(built, root) == "ElseSteps"
+    joblib.dump(dummy, model_dir / "model.joblib")
+    (model_dir / "metadata.json").write_text(json.dumps({"threshold": 0.5, "model_version": "bad"}))
+    assert evaluate_and_branch(steps, executed, model_dir, tmp_path)[1] == "ElseSteps"
 
 
-def test_model_archive_can_serve_on_its_own(executed, tmp_path):
-    """Only the archive's own code folder is importable, as in the serving container."""
-    shutil.copytree(executed / "trained", tmp_path / "model")
-    reading = {
-        "type": "L", "air_temperature_k": 298.1, "process_temperature_k": 308.6,
-        "rotational_speed_rpm": 1551, "torque_nm": 42.8, "tool_wear_min": 0,
-    }
-    script = (
-        "import json,sys,inference as i;"
-        "m=i.model_fn(sys.argv[1]);"
-        "print(i.output_fn(i.predict_fn(i.input_fn(sys.argv[2],'application/json'),m),'application/json')[0])"
+@pytest.fixture
+def aws(monkeypatch):
+    for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
+        monkeypatch.setenv(name, "testing")
+    with mock_aws():
+        yield
+
+
+@pytest.mark.parametrize("failures,code", [([], 0), (["recall 0 is below the minimum 0.75"], 1)])
+def test_run_command_end_to_end(aws, monkeypatch, tmp_path, capsys, failures, code):
+    """Runs twice, so both creating and updating the pipeline are covered."""
+    s3 = boto3.client("s3", region_name=REGION)
+    s3.create_bucket(Bucket="test-bucket")
+
+    def finish(sagemaker, execution_arn):
+        report = json.dumps({"gate": {"failures": failures}})
+        s3.put_object(Bucket="test-bucket", Key=f"runs/{execution_arn.rsplit('/', 1)[-1]}/evaluation/evaluation.json", Body=report)
+        return "Failed" if failures else "Succeeded"
+
+    group = "arn:aws:sagemaker:us-east-1:123456789012:model-package/predictive-maintenance/7"
+    step = (
+        {"StepName": "RejectModel", "StepStatus": "Failed", "FailureReason": "account 123456789012"} if failures
+        else {"StepName": "Register", "StepStatus": "Succeeded", "Metadata": {"RegisterModel": {"Arn": group}}}
     )
-    result = subprocess.run(
-        [sys.executable, "-c", script, str(tmp_path / "model"), json.dumps(reading)],
-        cwd=tmp_path / "model" / "code", capture_output=True, text=True, check=True,
-        env={key: value for key, value in os.environ.items() if key != "PYTHONPATH"},
-    )
-    assert json.loads(result.stdout.splitlines()[-1])["at_risk"] is False
+    original = run.summarise
+    fake = type("Fake", (), {"list_pipeline_execution_steps": lambda self, **_: {"PipelineExecutionSteps": [step]}})()
+    monkeypatch.setattr(run, "wait", finish)
+    monkeypatch.setattr(run, "summarise", lambda _, arn, status: original(fake, arn, status))
+    monkeypatch.setattr(sys, "argv", [
+        "run_pipeline.py", "--bucket", "test-bucket", "--version", "v1", "--training-image", TRAINING,
+        "--serving-image", SERVING, "--output-dir", str(tmp_path),
+    ])
+    for _ in range(2):
+        with pytest.raises(SystemExit) as stopped:
+            run.main()
+        assert stopped.value.code == code
+    summary = (tmp_path / "summary.txt").read_text()
+    assert ("model version 7" in summary) == (code == 0)
+    assert all(reason in summary for reason in failures)
+    assert "123456789012" not in summary
+    assert (tmp_path / "evaluation.json").exists()
 
 
-class FakeClient:
-    def __init__(self, steps):
-        self.steps = steps
-
-    def list_pipeline_execution_steps(self, **_):
-        return {"PipelineExecutionSteps": self.steps}
-
-
-def test_run_reports_success_only_when_a_model_was_registered():
-    from run import summarise
-
-    registered = {"StepName": "Register", "StepStatus": "Succeeded", "Metadata": {"RegisterModel": {"Arn": "arn:v1"}}}
-    rejected = {"StepName": "RejectModel", "StepStatus": "Failed", "FailureReason": "below the minimum"}
-    assert summarise(FakeClient([registered]), "x", "Succeeded")[0] == 0
-    assert summarise(FakeClient([]), "x", "Succeeded")[0] == 1
-    code, lines = summarise(FakeClient([rejected]), "x", "Failed")
-    assert code == 1 and any("below the minimum" in line for line in lines)
+def test_success_requires_a_registered_model():
+    fake = type("Fake", (), {"list_pipeline_execution_steps": lambda self, **_: {"PipelineExecutionSteps": []}})()
+    assert run.summarise(fake, "x", "Succeeded")[0] == 1

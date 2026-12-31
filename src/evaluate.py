@@ -50,6 +50,8 @@ def evaluate(model, threshold: float, data: pd.DataFrame, minimums: dict) -> dic
         by_type[name] = {"failures": len(actual), "detected": int(actual["predicted"].sum())}
     return {
         "metrics": metrics,
+        # SageMaker Studio's model quality view reads this section.
+        "binary_classification_metrics": {name: {"value": metrics[name]} for name in ("recall", "precision", "pr_auc")},
         "gate": {**check(metrics, minimums), "minimums": minimums},
         "report_only": {
             "accuracy": float(accuracy_score(labels, predicted)),
@@ -74,7 +76,7 @@ def load_model(model_dir):
     else:
         model = joblib.load(folder / "model.joblib")
         metadata = json.loads((folder / "metadata.json").read_text())
-    return model, metadata["threshold"]
+    return model, metadata
 
 
 def main():
@@ -86,8 +88,12 @@ def main():
     parser.add_argument("--fail-on-gate", action="store_true", help="Exit with code 1 if the gate rejects")
     args = parser.parse_args()
 
-    model, threshold = load_model(args.model_dir)
-    report = evaluate(model, threshold, pd.read_csv(Path(args.test) / "test.csv"), load_minimums(args.gate))
+    model, metadata = load_model(args.model_dir)
+    test = pd.read_csv(Path(args.test) / "test.csv")
+    report = {
+        "model_version": metadata.get("model_version", "unknown"),
+        **evaluate(model, metadata["threshold"], test, load_minimums(args.gate)),
+    }
     output = Path(args.output_dir)
     output.mkdir(parents=True, exist_ok=True)
     (output / "evaluation.json").write_text(json.dumps(report, indent=2))
