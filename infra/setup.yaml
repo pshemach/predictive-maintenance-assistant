@@ -2,7 +2,7 @@ AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   One-time setup: storage, container repository, model registry group, and separate roles for
   the pipeline, its jobs, the endpoint, GitHub training and GitHub deployment.
-  Permissions adapted from the SageMaker AI workshop (see NOTICE.md).
+  Permissions adapted from the SageMaker AI workshop (see README.md).
 
 Parameters:
   GitHubSubject:

@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Optional SageMaker Studio workspace for viewing runs and approving models. Adapted from studio.yaml in the SageMaker AI workshop (see NOTICE.md).
+Description: Optional SageMaker Studio workspace for viewing runs and approving models. Adapted from studio.yaml in the SageMaker AI workshop (see README.md).
 Parameters:
   ProjectName:
     Type: String

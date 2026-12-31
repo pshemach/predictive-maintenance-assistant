@@ -1,0 +1,66 @@
+{
+  "app_release": "e61c6a320020",
+  "checked_at": "2026-12-31T14:44:37Z",
+  "demo_outage": false,
+  "guardrail_version": "2",
+  "unsigned_request_status": 403,
+  "healthy": {
+    "machine_id": "CNC-03",
+    "prediction": {
+      "failure_probability": 9.338126320420781e-05,
+      "at_risk": false,
+      "threshold": 0.13813142527270328,
+      "model_version": "v4.1-d517ccf"
+    },
+    "work_order": null,
+    "app_release": "e61c6a320020"
+  },
+  "at_risk": {
+    "machine_id": "CNC-07",
+    "prediction": {
+      "failure_probability": 0.9994132967291047,
+      "at_risk": true,
+      "threshold": 0.13813142527270328,
+      "model_version": "v4.1-d517ccf"
+    },
+    "work_order": {
+      "status": "PENDING_SUPERVISOR_APPROVAL",
+      "source": "foundation_model",
+      "fallback_reason": null,
+      "machine_id": "CNC-07",
+      "risk_percent": 100,
+      "priority": "URGENT",
+      "summary": "Machine is producing grinding noise from spindle and rough finish, indicating imminent failure risk. Tool wear is at 220 minutes and spindle may have bearing or alignment damage. Immediate inspection required before further operation.",
+      "likely_causes": [
+        "Spindle bearing wear or damage causing grinding noise",
+        "Tool wear combined with spindle misalignment creating rough finish",
+        "Spindle shaft runout or internal component failure"
+      ],
+      "inspection_steps": [
+        "Listen for grinding, squealing or metal-on-metal sounds when spindle is rotated by hand",
+        "Check spindle runout using a dial indicator at the tool holder",
+        "Inspect tool for excessive wear, chipping or damage",
+        "Examine spindle bearings for play or resistance when rotated manually",
+        "Check spindle mounting bolts and housing for cracks or looseness",
+        "Review machine alignment and verify spindle-to-table perpendicularity"
+      ],
+      "safety_precautions": [
+        "Stop the machine, isolate it from power and apply lockout and tagout before any inspection.",
+        "Confirm that stored energy is released and the spindle has fully stopped.",
+        "Wear the protective equipment required at this machine.",
+        "Refit all guards and test the interlocks before returning the machine to service."
+      ],
+      "privacy": {
+        "masked": {
+          "EMAIL": 1,
+          "NATIONAL_ID": 1,
+          "EMPLOYEE_ID": 1,
+          "PHONE": 1,
+          "NAME": 1
+        },
+        "note_sent_to_model": "Grinding noise from the spindle since 06:30 and the finish is rough. Reported by [NAME], [EMPLOYEE_ID], NIC [NATIONAL_ID]. Call me on [PHONE] or [EMAIL]."
+      }
+    },
+    "app_release": "e61c6a320020"
+  }
+}

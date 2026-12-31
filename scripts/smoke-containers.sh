@@ -2,7 +2,7 @@
 # Build the real images, then prepare, train, evaluate and serve inside them. Then run the work order
 # function in the AWS Lambda image against that model, with a simulated language model and guardrail.
 # Needs Docker, not AWS.
-# Adapted from scripts/smoke-containers.sh in the SageMaker AI workshop (see NOTICE.md).
+# Adapted from scripts/smoke-containers.sh in the SageMaker AI workshop (see README.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

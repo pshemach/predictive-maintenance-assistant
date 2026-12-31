@@ -1,5 +1,5 @@
 # Deploys one approved model version. To roll back, run it again with an earlier approved version.
-# Adapted from deploy-approved.yml in the SageMaker AI workshop (see NOTICE.md).
+# Adapted from deploy-approved.yml in the SageMaker AI workshop (see README.md).
 name: Deploy
 
 on:

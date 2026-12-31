@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Live endpoint for one approved model version. Applied by scripts/deploy_approved.py.
-  Adapted from template.yaml in the SageMaker AI workshop (see NOTICE.md).
+  Adapted from template.yaml in the SageMaker AI workshop (see README.md).
 
 Parameters:
   ImageUri:

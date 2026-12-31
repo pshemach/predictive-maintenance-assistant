@@ -1,7 +1,7 @@
 """Deploy one approved model version, then check the live endpoint.
 
 The approval and asset checks follow scripts/deploy-approved.sh in the SageMaker AI workshop
-(see NOTICE.md). Rolling back means running this again with an earlier approved version.
+(see README.md). Rolling back means running this again with an earlier approved version.
 """
 
 import argparse

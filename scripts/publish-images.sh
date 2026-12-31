@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build both images, push them to ECR, and print their pinned addresses as NAME=value lines.
-# Adapted from publish_image in scripts/deploy.sh of the SageMaker AI workshop (see NOTICE.md).
+# Adapted from publish_image in scripts/deploy.sh of the SageMaker AI workshop (see README.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
