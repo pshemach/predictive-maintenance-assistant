@@ -5,9 +5,12 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "cfn-lint==1.64.0",
     "joblib==1.4.2",
+    "moto[s3]==5.2.7",
     "numpy==1.26.4",
     "pandas==2.2.3",
     "pytest==8.3.4",
+    "sagemaker==3.34.0",
     "scikit-learn==1.4.2",
 ]
