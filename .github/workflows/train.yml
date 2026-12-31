@@ -1,15 +1,11 @@
-# Runs the SageMaker training pipeline. It never approves or deploys a model.
+# Builds the images and runs the SageMaker pipeline. It never approves or deploys a model.
 name: Train
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths:
-      - ml/**
-      - pipeline/**
-      - data/raw/**
-      - requirements-*.txt
+    branches: [main, master]
+    paths: [src/**, scripts/pipeline_definition.py, scripts/run_pipeline.py, data/raw/**, Dockerfile, requirements.txt]
 
 permissions:
   contents: read
@@ -19,10 +15,13 @@ concurrency:
   group: train
   cancel-in-progress: false
 
+env:
+  AWS_REGION: us-east-1
+
 jobs:
   train:
-    # Skipped until the AWS setup is done and the repository variables exist.
-    if: vars.AWS_TRAIN_ROLE_ARN != '' && github.ref == 'refs/heads/main'
+    # Skipped until the AWS setup is done and the repository variable exists.
+    if: vars.PIPELINE_BUCKET != '' && github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -31,18 +30,34 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: pip
-          cache-dependency-path: requirements-*.txt
-      - run: python -m pip install -r requirements-dev.txt -r requirements-pipeline.txt
+          cache-dependency-path: requirements*.txt
+      - run: python -m pip install -r requirements-dev.txt
       - run: python -m pytest
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: ${{ vars.AWS_TRAIN_ROLE_ARN }}
-          aws-region: us-east-1
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/predictive-maintenance-github-train
+          aws-region: ${{ env.AWS_REGION }}
           role-duration-seconds: 7200
+          mask-aws-account-id: true
+      - name: Build and publish the images
+        run: |
+          release="v${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}-${GITHUB_SHA::7}"
+          echo "RELEASE=$release" >> "$GITHUB_ENV"
+          bash scripts/publish-images.sh "$release" >> "$GITHUB_ENV"
       - name: Run the pipeline and wait
         env:
           BUCKET: ${{ vars.PIPELINE_BUCKET }}
-          ROLE_ARN: ${{ vars.SAGEMAKER_ROLE_ARN }}
-        run: python pipeline/run.py --bucket "$BUCKET" --role-arn "$ROLE_ARN" --region us-east-1
+          TRAINING_INSTANCE: ${{ vars.TRAINING_INSTANCE_TYPE || 'ml.t3.large' }}
+          PROCESSING_INSTANCE: ${{ vars.PROCESSING_INSTANCE_TYPE || 'ml.t3.medium' }}
+        run: >-
+          python scripts/run_pipeline.py --bucket "$BUCKET" --version "$RELEASE" --region "$AWS_REGION"
+          --training-image "$TRAINING_IMAGE" --serving-image "$SERVING_IMAGE"
+          --training-instance "$TRAINING_INSTANCE" --processing-instance "$PROCESSING_INSTANCE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: training-evidence
+          path: build/run/
+          if-no-files-found: ignore

@@ -2,8 +2,6 @@
 
 import argparse
 import json
-import os
-import shutil
 from pathlib import Path
 
 import joblib
@@ -19,7 +17,6 @@ from sklearn.preprocessing import FunctionTransformer, OrdinalEncoder
 from features import PRODUCT_TYPES, RAW_FEATURES, TARGET, add_features
 
 SEED = 42
-SERVING_FILES = ("inference.py", "features.py")
 
 
 def build_model(seed: int = SEED) -> Pipeline:
@@ -52,12 +49,11 @@ def choose_threshold(labels, scores) -> float:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--train", default=os.environ.get("SM_CHANNEL_TRAIN"))
-    parser.add_argument("--validation", default=os.environ.get("SM_CHANNEL_VALIDATION"))
-    parser.add_argument("--model-dir", default=os.environ.get("SM_MODEL_DIR"))
+    parser.add_argument("--train", required=True, help="Folder containing train.csv")
+    parser.add_argument("--validation", required=True, help="Folder containing validation.csv")
+    parser.add_argument("--model-dir", required=True)
+    parser.add_argument("--model-version", default="local", help="Release label returned with every prediction")
     args = parser.parse_args()
-    if not (args.train and args.validation and args.model_dir):
-        parser.error("--train, --validation and --model-dir are required outside SageMaker")
 
     train = pd.read_csv(Path(args.train) / "train.csv")
     validation = pd.read_csv(Path(args.validation) / "validation.csv")
@@ -68,13 +64,13 @@ def main():
     model_dir = Path(args.model_dir)
     model_dir.mkdir(parents=True, exist_ok=True)
     joblib.dump(model, model_dir / "model.joblib")
-    metadata = {"threshold": threshold, "features": RAW_FEATURES, "sklearn_version": sklearn.__version__}
+    metadata = {
+        "model_version": args.model_version,
+        "threshold": threshold,
+        "features": RAW_FEATURES,
+        "sklearn_version": sklearn.__version__,
+    }
     (model_dir / "metadata.json").write_text(json.dumps(metadata, indent=2))
-    # Keep the serving code with the model, so a registered version is self-contained.
-    code_dir = model_dir / "code"
-    code_dir.mkdir(exist_ok=True)
-    for name in SERVING_FILES:
-        shutil.copy(Path(__file__).with_name(name), code_dir / name)
     print(f"Saved model with threshold {threshold:.4f}")
 
 

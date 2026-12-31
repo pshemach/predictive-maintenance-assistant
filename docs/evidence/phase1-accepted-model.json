@@ -1,9 +1,21 @@
 {
+  "model_version": "local",
   "metrics": {
     "recall": 0.8676470588235294,
     "precision": 0.855072463768116,
     "pr_auc": 0.9077599890563861,
     "failures_in_test": 68
+  },
+  "binary_classification_metrics": {
+    "recall": {
+      "value": 0.8676470588235294
+    },
+    "precision": {
+      "value": 0.855072463768116
+    },
+    "pr_auc": {
+      "value": 0.9077599890563861
+    }
   },
   "gate": {
     "passed": true,
